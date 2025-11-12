@@ -4,14 +4,15 @@ import { StripeAccount, Payout } from '@/models/StripePayment';
 import { requireProviderVerification } from '@/middleware/verification';
 import { authenticate } from '@/middleware/auth';
 import { stripeHelpers } from '@/lib/stripe';
+import { Settings } from '@/models/Settings';
 
 export async function POST(request: NextRequest) {
   try {
-    // Check provider verification
+    // ✅ Verify provider identity
     const verificationError = await requireProviderVerification(request);
     if (verificationError) return verificationError;
 
-    // Get authenticated user
+    // ✅ Authenticate user
     const { user } = await authenticate(request);
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -21,18 +22,17 @@ export async function POST(request: NextRequest) {
     const { amount, method = 'standard' } = body;
 
     if (!amount || amount <= 0) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Invalid payout amount',
-        },
-        { status: 400 }
-      );
+      return NextResponse.json({ success: false, error: 'Invalid payout amount' }, { status: 400 });
     }
 
     await connectDB();
 
-    // Get provider's Stripe account
+    // ✅ Get admin settings for currency
+    const adminSettings = await Settings.findOne({});
+    const defaultCurrency = adminSettings?.localization?.defaultCurrency || 'INR';
+    const currencySymbol = adminSettings?.localization?.currencySymbol || '₹';
+
+    // ✅ Fetch provider Stripe account
     const stripeAccount = await StripeAccount.findOne({ providerId: user._id });
 
     if (!stripeAccount || !stripeAccount.payoutsEnabled) {
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      // Check available balance
+      // ✅ Check available balance
       const balance = await stripeHelpers.getBalance(stripeAccount.stripeAccountId);
       const availableAmount = stripeHelpers.fromStripeAmount(
         balance.available.reduce((sum, item) => sum + item.amount, 0)
@@ -56,25 +56,25 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error: `Insufficient balance. Available: ₹${availableAmount.toLocaleString()}`,
+            error: `Insufficient balance. Available: ${currencySymbol}${availableAmount.toLocaleString()}`,
           },
           { status: 400 }
         );
       }
 
-      // Create payout through Stripe
+      // ✅ Create payout dynamically based on admin's currency
       const stripePayout = await stripeHelpers.createPayout({
         amount: stripeHelpers.toStripeAmount(amount),
-        currency: 'inr',
+        currency: defaultCurrency.toLowerCase(),
         method,
         accountId: stripeAccount.stripeAccountId,
         metadata: {
-          providerId: user._id,
+          providerId: user._id.toString(),
           requestedBy: user.name,
         },
       });
 
-      // Save payout record to database
+      // ✅ Save payout to DB
       const payout = new Payout({
         stripePayoutId: stripePayout.id,
         providerId: user._id,
@@ -97,6 +97,8 @@ export async function POST(request: NextRequest) {
           status: stripePayout.status,
           arrivalDate: new Date(stripePayout.arrival_date * 1000),
           method,
+          currency: stripePayout.currency.toUpperCase(),
+          symbol: currencySymbol,
         },
       });
     } catch (stripeError: any) {
@@ -121,11 +123,11 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   try {
-    // Check provider verification
+    // ✅ Verify provider identity
     const verificationError = await requireProviderVerification(request);
     if (verificationError) return verificationError;
 
-    // Get authenticated user
+    // ✅ Authenticate user
     const { user } = await authenticate(request);
     if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -137,7 +139,7 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1');
     const limit = parseInt(searchParams.get('limit') || '10');
 
-    // Get payout history from database
+    // ✅ Fetch payout history
     const payouts = await Payout.find({ providerId: user._id })
       .sort({ createdAt: -1 })
       .limit(limit)

@@ -16,8 +16,10 @@ import {
   Calendar,
   DollarSign,
   Activity,
-  Filter,
+  AlertCircle,
 } from 'lucide-react';
+import { useCurrency } from '@/hooks/useLocalization';
+import { useGetAdminSettingsQuery } from '@/lib/api/adminApi';
 
 interface ReportData {
   userReports: {
@@ -52,6 +54,14 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(true);
   const [selectedTimeRange, setSelectedTimeRange] = useState('30d');
   const [selectedReportType, setSelectedReportType] = useState('overview');
+  const [error, setError] = useState('');
+
+  const { formatCurrency, currencySymbol } = useCurrency();
+
+  useGetAdminSettingsQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+    pollingInterval: 60000,
+  });
 
   useEffect(() => {
     fetchReportData();
@@ -60,15 +70,18 @@ export default function ReportsPage() {
   const fetchReportData = async () => {
     try {
       setLoading(true);
+      setError('');
       const response = await fetch(`/api/admin/reports?timeRange=${selectedTimeRange}`, {
         credentials: 'include',
       });
-      if (response.ok) {
-        const data = await response.json();
-        setReportData(data.data);
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err.error || 'Failed to load reports');
       }
-    } catch (error) {
-      console.error('Failed to fetch report data:', error);
+      const data = await response.json();
+      setReportData(data.data);
+    } catch (err: any) {
+      setError(err.message || 'Network error while fetching reports.');
     } finally {
       setLoading(false);
     }
@@ -78,9 +91,7 @@ export default function ReportsPage() {
     try {
       const response = await fetch(
         `/api/admin/reports/export?format=${format}&timeRange=${selectedTimeRange}&type=${selectedReportType}`,
-        {
-          credentials: 'include',
-        }
+        { credentials: 'include' }
       );
       if (response.ok) {
         const blob = await response.blob();
@@ -92,15 +103,15 @@ export default function ReportsPage() {
         a.click();
         window.URL.revokeObjectURL(url);
         document.body.removeChild(a);
+      } else {
+        throw new Error('Export failed. Please try again.');
       }
     } catch (error) {
-      console.error('Failed to export report:', error);
+      alert('Failed to export report. Please try again.');
     }
   };
 
-  if (loading) {
-    return <PageSkeleton type='analytics' />;
-  }
+  if (loading) return <PageSkeleton type='analytics' />;
 
   return (
     <DashboardLayout title='Reports & Analytics'>
@@ -110,31 +121,21 @@ export default function ReportsPage() {
           <div>
             <h1 className='text-3xl font-bold text-gray-900'>Reports & Analytics</h1>
             <p className='text-gray-600 mt-1'>Comprehensive platform insights and data exports</p>
+            <p className='text-xs text-gray-500 mt-1'>All values shown in {currencySymbol}</p>
           </div>
 
           <div className='flex flex-col sm:flex-row gap-3'>
             <div className='flex gap-2'>
-              <Button
-                variant={selectedTimeRange === '7d' ? 'default' : 'outline'}
-                size='sm'
-                onClick={() => setSelectedTimeRange('7d')}
-              >
-                7 Days
-              </Button>
-              <Button
-                variant={selectedTimeRange === '30d' ? 'default' : 'outline'}
-                size='sm'
-                onClick={() => setSelectedTimeRange('30d')}
-              >
-                30 Days
-              </Button>
-              <Button
-                variant={selectedTimeRange === '90d' ? 'default' : 'outline'}
-                size='sm'
-                onClick={() => setSelectedTimeRange('90d')}
-              >
-                90 Days
-              </Button>
+              {['7d', '30d', '90d'].map(range => (
+                <Button
+                  key={range}
+                  variant={selectedTimeRange === range ? 'default' : 'outline'}
+                  size='sm'
+                  onClick={() => setSelectedTimeRange(range)}
+                >
+                  {range === '7d' ? '7 Days' : range === '30d' ? '30 Days' : '90 Days'}
+                </Button>
+              ))}
             </div>
 
             <div className='flex gap-2'>
@@ -159,6 +160,13 @@ export default function ReportsPage() {
             </div>
           </div>
         </div>
+
+        {error && (
+          <div className='p-4 bg-red-50 border border-red-200 rounded-md text-red-700 flex items-center gap-2'>
+            <AlertCircle className='h-5 w-5' />
+            <span>{error}</span>
+          </div>
+        )}
 
         {/* Report Type Selector */}
         <div className='flex gap-2 flex-wrap'>
@@ -186,12 +194,12 @@ export default function ReportsPage() {
           })}
         </div>
 
-        {reportData && (
+        {reportData ? (
           <>
-            {/* Overview Cards */}
+            {/* Overview Metrics */}
             <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6'>
               <Card>
-                <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
+                <CardHeader className='flex flex-row items-center justify-between pb-2'>
                   <CardTitle className='text-sm font-medium'>Total Users</CardTitle>
                   <Users className='h-4 w-4 text-muted-foreground' />
                 </CardHeader>
@@ -206,7 +214,7 @@ export default function ReportsPage() {
               </Card>
 
               <Card>
-                <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
+                <CardHeader className='flex flex-row items-center justify-between pb-2'>
                   <CardTitle className='text-sm font-medium'>Active Listings</CardTitle>
                   <Home className='h-4 w-4 text-muted-foreground' />
                 </CardHeader>
@@ -215,13 +223,13 @@ export default function ReportsPage() {
                     {reportData.listingReports.activeListings.toLocaleString()}
                   </div>
                   <p className='text-xs text-muted-foreground'>
-                    {reportData.listingReports.pendingApproval} pending approval
+                    {reportData.listingReports.pendingApproval} pending
                   </p>
                 </CardContent>
               </Card>
 
               <Card>
-                <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
+                <CardHeader className='flex flex-row items-center justify-between pb-2'>
                   <CardTitle className='text-sm font-medium'>Total Bookings</CardTitle>
                   <Calendar className='h-4 w-4 text-muted-foreground' />
                 </CardHeader>
@@ -236,24 +244,23 @@ export default function ReportsPage() {
               </Card>
 
               <Card>
-                <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
+                <CardHeader className='flex flex-row items-center justify-between pb-2'>
                   <CardTitle className='text-sm font-medium'>Total Revenue</CardTitle>
                   <DollarSign className='h-4 w-4 text-muted-foreground' />
                 </CardHeader>
                 <CardContent>
                   <div className='text-2xl font-bold'>
-                    ₹{reportData.bookingReports.totalRevenue.toLocaleString()}
+                    {formatCurrency(reportData.bookingReports.totalRevenue)}
                   </div>
                   <p className='text-xs text-muted-foreground'>
-                    Avg: ₹{reportData.bookingReports.averageBookingValue.toLocaleString()}
+                    Avg: {formatCurrency(reportData.bookingReports.averageBookingValue)}
                   </p>
                 </CardContent>
               </Card>
             </div>
 
-            {/* Detailed Reports */}
+            {/* Distribution + Locations */}
             <div className='grid grid-cols-1 lg:grid-cols-2 gap-6'>
-              {/* User Distribution */}
               <Card>
                 <CardHeader>
                   <CardTitle className='flex items-center gap-2'>
@@ -266,11 +273,9 @@ export default function ReportsPage() {
                   <div className='space-y-4'>
                     {reportData.userReports.usersByRole.map((item, index) => (
                       <div key={index} className='flex items-center justify-between'>
-                        <div className='flex items-center gap-2'>
-                          <Badge variant='outline' className='capitalize'>
-                            {item.role}
-                          </Badge>
-                        </div>
+                        <Badge variant='outline' className='capitalize'>
+                          {item.role}
+                        </Badge>
                         <div className='text-sm font-medium'>{item.count.toLocaleString()}</div>
                       </div>
                     ))}
@@ -278,7 +283,6 @@ export default function ReportsPage() {
                 </CardContent>
               </Card>
 
-              {/* Top Locations */}
               <Card>
                 <CardHeader>
                   <CardTitle className='flex items-center gap-2'>
@@ -298,25 +302,28 @@ export default function ReportsPage() {
                   </div>
                 </CardContent>
               </Card>
+            </div>
 
+            {/* Revenue + Activity */}
+            <div className='grid grid-cols-1 lg:grid-cols-2 gap-6'>
               {/* Monthly Revenue */}
               <Card>
                 <CardHeader>
                   <CardTitle className='flex items-center gap-2'>
                     <TrendingUp className='h-5 w-5' />
-                    Monthly Performance
+                    Monthly Revenue
                   </CardTitle>
                   <CardDescription>Bookings and revenue by month</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className='space-y-4'>
-                    {reportData.bookingReports.bookingsByMonth.slice(0, 6).map((item, index) => (
-                      <div key={index} className='flex items-center justify-between'>
+                    {reportData.bookingReports.bookingsByMonth.slice(0, 6).map((item, i) => (
+                      <div key={i} className='flex items-center justify-between'>
                         <div className='text-sm'>{item.month}</div>
                         <div className='text-right'>
                           <div className='text-sm font-medium'>{item.count} bookings</div>
                           <div className='text-xs text-muted-foreground'>
-                            ₹{item.revenue.toLocaleString()}
+                            {formatCurrency(item.revenue)}
                           </div>
                         </div>
                       </div>
@@ -325,7 +332,7 @@ export default function ReportsPage() {
                 </CardContent>
               </Card>
 
-              {/* Activity Summary */}
+              {/* User Activity */}
               <Card>
                 <CardHeader>
                   <CardTitle className='flex items-center gap-2'>
@@ -347,6 +354,8 @@ export default function ReportsPage() {
               </Card>
             </div>
           </>
+        ) : (
+          <div className='p-6 text-center text-gray-500'>No report data available.</div>
         )}
       </div>
     </DashboardLayout>

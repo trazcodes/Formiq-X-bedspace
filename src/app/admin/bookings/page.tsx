@@ -24,6 +24,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useCurrency } from '@/hooks/useLocalization'; // ✅ dynamic currency
+import { useGetAdminSettingsQuery } from '@/lib/api/adminApi'; // ✅ auto refresh currency
 
 interface Booking {
   _id: string;
@@ -47,7 +49,7 @@ interface Booking {
   status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'completed';
   checkIn: string;
   checkOut?: string;
-  duration: number; // in months
+  duration: number;
   totalAmount: number;
   paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded';
   createdAt: string;
@@ -63,6 +65,15 @@ export default function AdminBookingsPage() {
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  // ✅ Dynamic currency
+  const { formatCurrency, currencySymbol } = useCurrency();
+
+  // ✅ Keep admin settings synced
+  useGetAdminSettingsQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+    pollingInterval: 60000,
+  });
 
   useEffect(() => {
     fetchBookings();
@@ -135,9 +146,7 @@ export default function AdminBookingsPage() {
       booking.listing.location.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  if (loading) {
-    return <PageSkeleton type='list' />;
-  }
+  if (loading) return <PageSkeleton type='list' />;
 
   return (
     <DashboardLayout title='Bookings Management'>
@@ -215,8 +224,9 @@ export default function AdminBookingsPage() {
                   </div>
                 </div>
                 <div className='text-right'>
+                  {/* ✅ Use dynamic currency */}
                   <div className='text-2xl font-bold text-gray-900'>
-                    ₹{booking.totalAmount.toLocaleString()}
+                    {formatCurrency(booking.totalAmount)}
                   </div>
                   <div className='text-sm text-gray-500'>
                     {booking.duration} month{booking.duration > 1 ? 's' : ''}

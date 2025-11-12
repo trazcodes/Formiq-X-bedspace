@@ -8,6 +8,8 @@ import VerificationRequired from '@/components/ui/verification-required';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Plus, Building, Eye, Edit, Trash2 } from 'lucide-react';
+import { useCurrency } from '@/hooks/useLocalization'; // ✅ currency hook
+import { useGetAdminSettingsQuery } from '@/lib/api/adminApi'; // ✅ live update support
 
 interface User {
   _id: string;
@@ -22,13 +24,13 @@ interface Listing {
   title: string;
   description: string;
   rent: number;
-  price?: number; // For backwards compatibility
+  price?: number;
   address: string;
   city: string;
-  location?: string; // For backwards compatibility
+  location?: string;
   isActive: boolean;
   isApproved: boolean;
-  status?: 'active' | 'inactive' | 'pending'; // For backwards compatibility
+  status?: 'active' | 'inactive' | 'pending';
   roomType: string;
   genderPreference: string;
   facilities: string[];
@@ -43,6 +45,15 @@ export default function ProviderListingsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const router = useRouter();
+
+  // ✅ currency formatter + symbol
+  const { formatCurrency, currencySymbol } = useCurrency();
+
+  // ✅ refetch admin settings periodically (so if admin changes currency, this page updates)
+  useGetAdminSettingsQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+    pollingInterval: 60000,
+  });
 
   useEffect(() => {
     const fetchUserAndListings = async () => {
@@ -84,9 +95,7 @@ export default function ProviderListingsPage() {
     fetchUserAndListings();
   }, [router]);
 
-  if (loading) {
-    return <PageSkeleton />;
-  }
+  if (loading) return <PageSkeleton />;
 
   if (!user || user.role !== 'provider') {
     router.push('/dashboard');
@@ -114,6 +123,7 @@ export default function ProviderListingsPage() {
           <div>
             <h1 className='text-2xl font-bold text-gray-900'>My Listings</h1>
             <p className='text-gray-600'>Manage your bed space listings</p>
+            <p className='text-xs text-gray-500 mt-1'>All prices shown in {currencySymbol}.</p>
           </div>
           <Button onClick={() => router.push('/provider/listings/new')}>
             <Plus className='w-4 h-4 mr-2' />
@@ -144,154 +154,145 @@ export default function ProviderListingsPage() {
           </Card>
         ) : (
           <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6'>
-            {listings?.map(listing => (
-              <Card key={listing._id} className='hover:shadow-md transition-shadow'>
-                <CardHeader>
-                  <div className='flex items-start justify-between'>
-                    <div className='flex-1'>
-                      <CardTitle className='text-lg line-clamp-1'>{listing.title}</CardTitle>
-                      <CardDescription className='text-sm text-gray-500'>
-                        {listing.location || `${listing.address}, ${listing.city}`}
-                      </CardDescription>
-                    </div>
-                    <span
-                      className={`px-2 py-1 rounded-full text-xs font-medium ${(() => {
-                        const status =
-                          listing.status ||
-                          (!listing.isApproved
-                            ? 'pending'
-                            : !listing.isActive
-                              ? 'inactive'
-                              : 'active');
-                        return status === 'active'
-                          ? 'bg-green-100 text-green-800'
-                          : status === 'pending'
-                            ? 'bg-yellow-100 text-yellow-800'
-                            : 'bg-gray-100 text-gray-800';
-                      })()}`}
-                    >
-                      {(() => {
-                        const status =
-                          listing.status ||
-                          (!listing.isApproved
-                            ? 'pending'
-                            : !listing.isActive
-                              ? 'inactive'
-                              : 'active');
-                        return status.charAt(0).toUpperCase() + status.slice(1);
-                      })()}
-                    </span>
-                  </div>
-                </CardHeader>
+            {listings.map(listing => {
+              const status =
+                listing.status ||
+                (!listing.isApproved ? 'pending' : !listing.isActive ? 'inactive' : 'active');
+              const rentAmount = listing?.rent || listing?.price || 0;
 
-                {/* Listing Image */}
-                <div className='px-6'>
-                  {listing.images && listing.images.length > 0 ? (
-                    <div className='aspect-video overflow-hidden rounded-lg mb-4'>
-                      <img
-                        src={
-                          listing.images.find(img => img.isPrimary)?.fileUrl ||
-                          listing.images[0]?.fileUrl
-                        }
-                        alt={listing.title}
-                        className='w-full h-full object-cover hover:scale-105 transition-transform duration-300'
-                      />
+              return (
+                <Card key={listing._id} className='hover:shadow-md transition-shadow'>
+                  <CardHeader>
+                    <div className='flex items-start justify-between'>
+                      <div className='flex-1'>
+                        <CardTitle className='text-lg line-clamp-1'>{listing.title}</CardTitle>
+                        <CardDescription className='text-sm text-gray-500'>
+                          {listing.location || `${listing.address}, ${listing.city}`}
+                        </CardDescription>
+                      </div>
+                      <span
+                        className={`px-2 py-1 rounded-full text-xs font-medium ${
+                          status === 'active'
+                            ? 'bg-green-100 text-green-800'
+                            : status === 'pending'
+                              ? 'bg-yellow-100 text-yellow-800'
+                              : 'bg-gray-100 text-gray-800'
+                        }`}
+                      >
+                        {status.charAt(0).toUpperCase() + status.slice(1)}
+                      </span>
                     </div>
-                  ) : (
-                    <div className='aspect-video bg-gradient-to-br from-gray-100 to-gray-200 flex items-center justify-center rounded-lg mb-4'>
-                      <div className='text-center'>
-                        <Building className='w-8 h-8 text-gray-400 mx-auto mb-2' />
-                        <p className='text-xs text-gray-500'>No Image</p>
+                  </CardHeader>
+
+                  {/* Listing Image */}
+                  <div className='px-6'>
+                    {listing.images && listing.images.length > 0 ? (
+                      <div className='aspect-video overflow-hidden rounded-lg mb-4'>
+                        <img
+                          src={
+                            listing.images.find(img => img.isPrimary)?.fileUrl ||
+                            listing.images[0]?.fileUrl
+                          }
+                          alt={listing.title}
+                          className='w-full h-full object-cover hover:scale-105 transition-transform duration-300'
+                        />
+                      </div>
+                    ) : (
+                      <div className='aspect-video bg-gradient-to-br from-gray-100 to-gray-200 flex items-center justify-center rounded-lg mb-4'>
+                        <div className='text-center'>
+                          <Building className='w-8 h-8 text-gray-400 mx-auto mb-2' />
+                          <p className='text-xs text-gray-500'>No Image</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <CardContent>
+                    <p className='text-sm text-gray-600 line-clamp-2 mb-4'>{listing.description}</p>
+
+                    {/* Room type and gender preference */}
+                    <div className='flex gap-2 mb-3'>
+                      <span className='px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs'>
+                        {listing.roomType === 'single'
+                          ? 'Private'
+                          : listing.roomType === 'shared'
+                            ? 'Shared'
+                            : listing.roomType}
+                      </span>
+                      <span className='px-2 py-1 bg-purple-100 text-purple-800 rounded-full text-xs'>
+                        {listing.genderPreference === 'any'
+                          ? 'Any Gender'
+                          : listing.genderPreference === 'male'
+                            ? 'Male Only'
+                            : listing.genderPreference === 'female'
+                              ? 'Female Only'
+                              : listing.genderPreference}
+                      </span>
+                    </div>
+
+                    {/* Facilities */}
+                    {listing.facilities && listing.facilities.length > 0 && (
+                      <div className='flex flex-wrap gap-1 mb-3'>
+                        {listing.facilities.slice(0, 3).map(facility => (
+                          <span
+                            key={facility}
+                            className='px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs'
+                          >
+                            {facility}
+                          </span>
+                        ))}
+                        {listing.facilities.length > 3 && (
+                          <span className='px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs'>
+                            +{listing.facilities.length - 3} more
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Price and Actions */}
+                    <div className='flex items-center justify-between'>
+                      <div>
+                        <p className='text-lg font-bold text-blue-600'>
+                          {formatCurrency(rentAmount)}
+                        </p>
+                        <p className='text-xs text-gray-500'>per month</p>
+                      </div>
+                      <div className='flex items-center space-x-1'>
+                        <Button
+                          variant='ghost'
+                          size='sm'
+                          onClick={() => router.push(`/listing/${listing._id}`)}
+                          title='View listing details'
+                        >
+                          <Eye className='w-4 h-4' />
+                        </Button>
+                        <Button
+                          variant='ghost'
+                          size='sm'
+                          onClick={() => router.push(`/provider/listings/${listing._id}/edit`)}
+                          title='Edit listing'
+                        >
+                          <Edit className='w-4 h-4' />
+                        </Button>
+                        <Button
+                          variant='ghost'
+                          size='sm'
+                          className='text-red-600 hover:text-red-700'
+                          onClick={() => {
+                            if (confirm('Are you sure you want to delete this listing?')) {
+                              console.log('Delete listing:', listing._id);
+                            }
+                          }}
+                          title='Delete listing'
+                        >
+                          <Trash2 className='w-4 h-4' />
+                        </Button>
                       </div>
                     </div>
-                  )}
-                </div>
-
-                <CardContent>
-                  <p className='text-sm text-gray-600 line-clamp-2 mb-4'>{listing.description}</p>
-
-                  {/* Room type and gender preference */}
-                  <div className='flex gap-2 mb-3'>
-                    <span className='px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs'>
-                      {listing.roomType === 'single'
-                        ? 'Private'
-                        : listing.roomType === 'shared'
-                          ? 'Shared'
-                          : listing.roomType}
-                    </span>
-                    <span className='px-2 py-1 bg-purple-100 text-purple-800 rounded-full text-xs'>
-                      {listing.genderPreference === 'any'
-                        ? 'Any Gender'
-                        : listing.genderPreference === 'male'
-                          ? 'Male Only'
-                          : listing.genderPreference === 'female'
-                            ? 'Female Only'
-                            : listing.genderPreference}
-                    </span>
-                  </div>
-
-                  {/* Facilities */}
-                  {listing.facilities && listing.facilities.length > 0 && (
-                    <div className='flex flex-wrap gap-1 mb-3'>
-                      {listing.facilities.slice(0, 3).map(facility => (
-                        <span
-                          key={facility}
-                          className='px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs'
-                        >
-                          {facility}
-                        </span>
-                      ))}
-                      {listing.facilities.length > 3 && (
-                        <span className='px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs'>
-                          +{listing.facilities.length - 3} more
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  <div className='flex items-center justify-between'>
-                    <div>
-                      <p className='text-lg font-bold text-blue-600'>
-                        ₹{(listing?.rent || listing?.price)?.toLocaleString()}
-                      </p>
-                      <p className='text-xs text-gray-500'>per month</p>
-                    </div>
-                    <div className='flex items-center space-x-1'>
-                      <Button
-                        variant='ghost'
-                        size='sm'
-                        onClick={() => router.push(`/listing/${listing._id}`)}
-                        title='View listing details'
-                      >
-                        <Eye className='w-4 h-4' />
-                      </Button>
-                      <Button
-                        variant='ghost'
-                        size='sm'
-                        onClick={() => router.push(`/provider/listings/${listing._id}/edit`)}
-                        title='Edit listing'
-                      >
-                        <Edit className='w-4 h-4' />
-                      </Button>
-                      <Button
-                        variant='ghost'
-                        size='sm'
-                        className='text-red-600 hover:text-red-700'
-                        onClick={() => {
-                          if (confirm('Are you sure you want to delete this listing?')) {
-                            // TODO: Implement delete functionality
-                            console.log('Delete listing:', listing._id);
-                          }
-                        }}
-                        title='Delete listing'
-                      >
-                        <Trash2 className='w-4 h-4' />
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         )}
       </div>

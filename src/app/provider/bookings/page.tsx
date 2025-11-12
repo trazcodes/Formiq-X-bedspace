@@ -10,38 +10,54 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useGetProviderBookingsQuery, useRespondToBookingMutation } from '@/lib/api/providerApi';
 import { useGetCurrentUserQuery } from '@/lib/api/authApi';
-import { Calendar, Clock, User, MessageSquare, Check, X, Loader2 } from 'lucide-react';
+import { Calendar, Clock, User, MessageSquare, Check, X } from 'lucide-react';
 import { format } from 'date-fns';
 import type { Provider } from '@/types';
+import { useCurrency } from '@/hooks/useLocalization';
+import { useGetAdminSettingsQuery } from '@/lib/api/adminApi';
 
 type BookingStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
 
-interface BookingRequest {
+// ✅ Local safe version of Booking type (no conflicts)
+interface BookingItem {
   _id: string;
-  listingId: {
-    _id: string;
-    title: string;
-    rent: number;
-    address: string;
-  };
-  seekerId: {
-    _id: string;
-    name: string;
-    email: string;
-    phone?: string;
-  };
+  listingId:
+    | string
+    | {
+        _id: string;
+        title: string;
+        rent: number;
+        address: string;
+      };
+  seekerId:
+    | string
+    | {
+        _id: string;
+        name: string;
+        email: string;
+        phone?: string;
+      };
   status: BookingStatus;
   message: string;
-  requestedDate: string;
+  requestedDate: string | Date;
   responseMessage?: string;
-  respondedAt?: string;
-  createdAt: string;
+  respondedAt?: string | Date;
+  createdAt: string | Date;
 }
 
 export default function ProviderBookingsPage() {
   const router = useRouter();
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [respondToBooking] = useRespondToBookingMutation();
+
+  // ✅ get dynamic currency
+  const { formatCurrency, currencySymbol } = useCurrency();
+
+  // ✅ auto-refresh settings for updated currency
+  useGetAdminSettingsQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+    pollingInterval: 60000,
+  });
 
   const { data: userResponse } = useGetCurrentUserQuery();
   const {
@@ -63,7 +79,7 @@ export default function ProviderBookingsPage() {
     return null;
   }
 
-  // Show verification required if not approved
+  // ✅ require verification
   if (user.verificationStatus !== 'approved') {
     return (
       <DashboardLayout title='Booking Requests'>
@@ -76,32 +92,29 @@ export default function ProviderBookingsPage() {
     );
   }
 
+  // ✅ handle approve/reject
   const handleBookingResponse = async (
     bookingId: string,
     action: 'approve' | 'reject',
     responseMessage?: string
   ) => {
     try {
-      await respondToBooking({
-        bookingId,
-        action,
-        responseMessage,
-      }).unwrap();
+      await respondToBooking({ bookingId, action, responseMessage }).unwrap();
       refetch();
     } catch (error) {
       console.error('Failed to respond to booking:', error);
     }
   };
 
+  // ✅ Badge helper
   const getStatusBadge = (status: BookingStatus) => {
-    const statusConfig = {
+    const configMap = {
       pending: { variant: 'secondary', label: 'Pending' },
       approved: { variant: 'default', label: 'Approved' },
       rejected: { variant: 'destructive', label: 'Rejected' },
       cancelled: { variant: 'outline', label: 'Cancelled' },
-    };
-
-    const config = statusConfig[status];
+    } as const;
+    const config = configMap[status];
     return (
       <Badge variant={config.variant as any} className='capitalize'>
         {config.label}
@@ -109,9 +122,7 @@ export default function ProviderBookingsPage() {
     );
   };
 
-  if (isLoading) {
-    return <PageSkeleton type='list' />;
-  }
+  if (isLoading) return <PageSkeleton type='list' />;
 
   return (
     <DashboardLayout title='Booking Requests'>
@@ -121,6 +132,7 @@ export default function ProviderBookingsPage() {
           <div>
             <h1 className='text-2xl font-bold text-gray-900'>Booking Requests</h1>
             <p className='text-gray-600'>Manage booking requests from potential tenants</p>
+            <p className='text-xs text-gray-500 mt-1'>All amounts are shown in {currencySymbol}.</p>
           </div>
         </div>
 
@@ -154,7 +166,7 @@ export default function ProviderBookingsPage() {
           </div>
         )}
 
-        {/* Bookings List */}
+        {/* Booking List */}
         {bookings.length === 0 ? (
           <Card className='text-center py-12'>
             <CardContent>
@@ -170,111 +182,122 @@ export default function ProviderBookingsPage() {
           </Card>
         ) : (
           <div className='space-y-4'>
-            {bookings.map((booking: any) => (
-              <Card key={booking._id} className='hover:shadow-md transition-shadow'>
-                <CardHeader>
-                  <div className='flex items-start justify-between'>
-                    <div className='flex-1'>
-                      <CardTitle className='text-lg'>{booking.listingId.title}</CardTitle>
-                      <CardDescription className='text-sm text-gray-500'>
-                        {booking.listingId.address}
-                      </CardDescription>
-                    </div>
-                    {getStatusBadge(booking.status)}
-                  </div>
-                </CardHeader>
-                <CardContent className='space-y-4'>
-                  {/* Seeker Info */}
-                  <div className='flex items-center space-x-4 p-3 bg-gray-50 rounded-lg'>
-                    <User className='w-5 h-5 text-gray-500' />
-                    <div className='flex-1'>
-                      <p className='font-medium text-gray-900'>{booking.seekerId.name}</p>
-                      <p className='text-sm text-gray-500'>{booking.seekerId.email}</p>
-                      {booking.seekerId.phone && (
-                        <p className='text-sm text-gray-500'>{booking.seekerId.phone}</p>
-                      )}
-                    </div>
-                  </div>
+            {bookings.map((booking: BookingItem) => {
+              const listing =
+                typeof booking.listingId === 'string'
+                  ? { title: 'Unknown Listing', address: 'N/A', rent: 0 }
+                  : booking.listingId;
 
-                  {/* Booking Details */}
-                  <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
-                    <div className='flex items-center space-x-2'>
-                      <Calendar className='w-4 h-4 text-gray-500' />
-                      <span className='text-sm text-gray-600'>
-                        Requested: {format(new Date(booking.requestedDate), 'PPP')}
-                      </span>
-                    </div>
-                    <div className='flex items-center space-x-2'>
-                      <Clock className='w-4 h-4 text-gray-500' />
-                      <span className='text-sm text-gray-600'>
-                        Applied: {format(new Date(booking.createdAt), 'PPP')}
-                      </span>
-                    </div>
-                  </div>
+              const seeker =
+                typeof booking.seekerId === 'string'
+                  ? { name: 'Unknown User', email: 'N/A', phone: '' }
+                  : booking.seekerId;
 
-                  {/* Rent Info */}
-                  <div className='p-3 bg-blue-50 rounded-lg'>
-                    <p className='text-lg font-bold text-blue-600'>
-                      ₹{booking.listingId.rent.toLocaleString()}/month
-                    </p>
-                  </div>
+              return (
+                <Card key={booking._id} className='hover:shadow-md transition-shadow'>
+                  <CardHeader>
+                    <div className='flex items-start justify-between'>
+                      <div className='flex-1'>
+                        <CardTitle className='text-lg'>{listing.title}</CardTitle>
+                        <CardDescription className='text-sm text-gray-500'>
+                          {listing.address}
+                        </CardDescription>
+                      </div>
+                      {getStatusBadge(booking.status)}
+                    </div>
+                  </CardHeader>
 
-                  {/* Message */}
-                  {booking.message && (
-                    <div className='p-3 border border-gray-200 rounded-lg'>
-                      <div className='flex items-start space-x-2'>
-                        <MessageSquare className='w-4 h-4 text-gray-500 mt-1' />
-                        <div>
-                          <p className='text-sm font-medium text-gray-700'>Message from seeker:</p>
-                          <p className='text-sm text-gray-600 mt-1'>{booking.message}</p>
-                        </div>
+                  <CardContent className='space-y-4'>
+                    {/* Seeker Info */}
+                    <div className='flex items-center space-x-4 p-3 bg-gray-50 rounded-lg'>
+                      <User className='w-5 h-5 text-gray-500' />
+                      <div className='flex-1'>
+                        <p className='font-medium text-gray-900'>{seeker.name}</p>
+                        <p className='text-sm text-gray-500'>{seeker.email}</p>
+                        {seeker.phone && <p className='text-sm text-gray-500'>{seeker.phone}</p>}
                       </div>
                     </div>
-                  )}
 
-                  {/* Response Message */}
-                  {booking.responseMessage && (
-                    <div className='p-3 bg-gray-50 border border-gray-200 rounded-lg'>
-                      <div className='flex items-start space-x-2'>
-                        <MessageSquare className='w-4 h-4 text-gray-500 mt-1' />
-                        <div>
-                          <p className='text-sm font-medium text-gray-700'>Your response:</p>
-                          <p className='text-sm text-gray-600 mt-1'>{booking.responseMessage}</p>
-                          {booking.respondedAt && (
-                            <p className='text-xs text-gray-500 mt-1'>
-                              Responded on {format(new Date(booking.respondedAt), 'PPP')}
+                    {/* Booking Dates */}
+                    <div className='grid grid-cols-1 md:grid-cols-2 gap-4'>
+                      <div className='flex items-center space-x-2'>
+                        <Calendar className='w-4 h-4 text-gray-500' />
+                        <span className='text-sm text-gray-600'>
+                          Requested: {format(new Date(booking.requestedDate), 'PPP')}
+                        </span>
+                      </div>
+                      <div className='flex items-center space-x-2'>
+                        <Clock className='w-4 h-4 text-gray-500' />
+                        <span className='text-sm text-gray-600'>
+                          Applied: {format(new Date(booking.createdAt), 'PPP')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Rent Info */}
+                    <div className='p-3 bg-blue-50 rounded-lg'>
+                      <p className='text-lg font-bold text-blue-600'>
+                        {formatCurrency(listing.rent)}/month
+                      </p>
+                    </div>
+
+                    {/* Message */}
+                    {booking.message && (
+                      <div className='p-3 border border-gray-200 rounded-lg'>
+                        <div className='flex items-start space-x-2'>
+                          <MessageSquare className='w-4 h-4 text-gray-500 mt-1' />
+                          <div>
+                            <p className='text-sm font-medium text-gray-700'>
+                              Message from seeker:
                             </p>
-                          )}
+                            <p className='text-sm text-gray-600 mt-1'>{booking.message}</p>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {/* Action Buttons */}
-                  {booking.status === 'pending' && (
-                    <div className='flex items-center space-x-2 pt-2'>
-                      <Button
-                        onClick={() => handleBookingResponse(booking._id, 'approve')}
-                        size='sm'
-                        className='flex-1'
-                      >
-                        <Check className='w-4 h-4 mr-2' />
-                        Approve
-                      </Button>
-                      <Button
-                        onClick={() => handleBookingResponse(booking._id, 'reject')}
-                        variant='outline'
-                        size='sm'
-                        className='flex-1'
-                      >
-                        <X className='w-4 h-4 mr-2' />
-                        Reject
-                      </Button>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            ))}
+                    {/* Response */}
+                    {booking.responseMessage && (
+                      <div className='p-3 bg-gray-50 border border-gray-200 rounded-lg'>
+                        <div className='flex items-start space-x-2'>
+                          <MessageSquare className='w-4 h-4 text-gray-500 mt-1' />
+                          <div>
+                            <p className='text-sm font-medium text-gray-700'>Your response:</p>
+                            <p className='text-sm text-gray-600 mt-1'>{booking.responseMessage}</p>
+                            {booking.respondedAt && (
+                              <p className='text-xs text-gray-500 mt-1'>
+                                Responded on {format(new Date(booking.respondedAt), 'PPP')}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Approve / Reject */}
+                    {booking.status === 'pending' && (
+                      <div className='flex items-center space-x-2 pt-2'>
+                        <Button
+                          onClick={() => handleBookingResponse(booking._id, 'approve')}
+                          size='sm'
+                          className='flex-1'
+                        >
+                          <Check className='w-4 h-4 mr-2' /> Approve
+                        </Button>
+                        <Button
+                          onClick={() => handleBookingResponse(booking._id, 'reject')}
+                          variant='outline'
+                          size='sm'
+                          className='flex-1'
+                        >
+                          <X className='w-4 h-4 mr-2' /> Reject
+                        </Button>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         )}
       </div>

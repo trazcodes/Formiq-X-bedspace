@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { CreditCard, Download, Calendar, Receipt, AlertCircle, CheckCircle } from 'lucide-react';
+import { useCurrency } from '@/hooks/useLocalization';
 
 interface Payment {
   id: string;
@@ -44,6 +45,7 @@ export default function PaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>('all');
+  const { formatCurrency } = useCurrency();
 
   useEffect(() => {
     fetchPayments();
@@ -135,7 +137,7 @@ export default function PaymentsPage() {
               <div className='flex items-center justify-between'>
                 <div>
                   <p className='text-sm font-medium text-gray-600'>Total Paid</p>
-                  <p className='text-2xl font-bold text-green-600'>₹{totalPaid.toLocaleString()}</p>
+                  <p className='text-2xl font-bold text-green-600'>{formatCurrency(totalPaid)}</p>
                 </div>
                 <CheckCircle className='h-8 w-8 text-green-500' />
               </div>
@@ -162,19 +164,19 @@ export default function PaymentsPage() {
                 <div>
                   <p className='text-sm font-medium text-gray-600'>This Month</p>
                   <p className='text-2xl font-bold text-blue-600'>
-                    ₹
-                    {payments
-                      .filter(p => {
-                        const paymentDate = new Date(p.createdAt);
-                        const now = new Date();
-                        return (
-                          paymentDate.getMonth() === now.getMonth() &&
-                          paymentDate.getFullYear() === now.getFullYear() &&
-                          p.status === 'completed'
-                        );
-                      })
-                      .reduce((sum, p) => sum + p.amount, 0)
-                      .toLocaleString()}
+                    {formatCurrency(
+                      payments
+                        .filter(p => {
+                          const paymentDate = new Date(p.createdAt);
+                          const now = new Date();
+                          return (
+                            paymentDate.getMonth() === now.getMonth() &&
+                            paymentDate.getFullYear() === now.getFullYear() &&
+                            p.status === 'completed'
+                          );
+                        })
+                        .reduce((sum, p) => sum + p.amount, 0)
+                    )}
                   </p>
                 </div>
                 <CreditCard className='h-8 w-8 text-blue-500' />
@@ -256,8 +258,9 @@ export default function PaymentsPage() {
 
                         <div className='text-right'>
                           <p className='text-lg font-bold text-gray-900'>
-                            ₹{payment.amount.toLocaleString()}
+                            {formatCurrency(payment.amount)}
                           </p>
+
                           <p className='text-sm text-gray-600'>{payment.paymentMethod}</p>
                         </div>
 

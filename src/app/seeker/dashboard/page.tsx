@@ -26,9 +26,11 @@ import {
   useGetSeekerFavoritesQuery,
   useGetSeekerBookingsQuery,
 } from '@/lib/api/seekerApi';
+import { useCurrency } from '@/hooks/useLocalization';
 
 export default function SeekerDashboard() {
   const router = useRouter();
+  const { formatCurrency } = useCurrency();
 
   // RTK Query hooks
   const { data: statsData, isLoading: statsLoading } = useGetSeekerStatsQuery();
@@ -288,7 +290,7 @@ export default function SeekerDashboard() {
                         <span className='text-gray-500'>
                           Move-in: {new Date(booking.moveInDate).toLocaleDateString()}
                         </span>
-                        <span className='font-medium'>₹{booking.price.toLocaleString()}/month</span>
+                        <span className='font-medium'>{formatCurrency(booking.price)}/month</span>
                       </div>
                     </div>
                   ))}
@@ -355,7 +357,7 @@ export default function SeekerDashboard() {
                     </div>
                     <div className='flex items-center justify-between'>
                       <span className='font-bold text-lg'>
-                        ₹{listing.price.toLocaleString()}/month
+                        {formatCurrency(listing.price)}/month
                       </span>
                       <Button size='sm' variant='outline'>
                         View Details

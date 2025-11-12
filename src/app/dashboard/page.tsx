@@ -16,9 +16,11 @@ import {
   DollarSign,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { useCurrency } from '@/hooks/useLocalization';
 
 export default function DashboardPage() {
   const router = useRouter();
+  const { formatCurrency } = useCurrency();
 
   return (
     <DashboardLayout title='Dashboard'>
@@ -183,7 +185,7 @@ export default function DashboardPage() {
                   Shared room • 2 beds • WiFi • AC
                 </p>
                 <div className='flex items-center justify-between'>
-                  <span className='font-bold text-lg'>₹8,000/month</span>
+                  <span className='font-bold text-lg'>{formatCurrency(8000)}/month</span>
                   <Button size='sm' variant='outline'>
                     View Details
                   </Button>

@@ -1,6 +1,5 @@
 'use client';
 
-import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import VerificationRequired from '@/components/ui/verification-required';
@@ -9,6 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { useGetProviderStatsQuery, useGetProviderListingsQuery } from '@/lib/api/providerApi';
 import { useGetCurrentUserQuery } from '@/lib/api/authApi';
+import { useGetAdminSettingsQuery } from '@/lib/api/adminApi';
+import { useCurrency } from '@/hooks/useLocalization';
 import type { Provider } from '@/types';
 import {
   BarChart3,
@@ -16,11 +17,9 @@ import {
   Calendar,
   Eye,
   TrendingUp,
-  TrendingDown,
-  DollarSign,
-  Users,
   Star,
   Activity,
+  DollarSign,
 } from 'lucide-react';
 
 interface ProviderStats {
@@ -35,6 +34,13 @@ interface ProviderStats {
 
 export default function ProviderAnalyticsPage() {
   const router = useRouter();
+  const { formatCurrency, currencySymbol } = useCurrency();
+
+  // ✅ auto refresh admin settings every minute
+  useGetAdminSettingsQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+    pollingInterval: 60000,
+  });
 
   const { data: userResponse } = useGetCurrentUserQuery();
   const { data: statsResponse, isLoading: statsLoading } = useGetProviderStatsQuery();
@@ -60,7 +66,7 @@ export default function ProviderAnalyticsPage() {
     return null;
   }
 
-  // Show verification required if not approved
+  // ✅ Require verification
   if (user.verificationStatus !== 'approved') {
     return (
       <DashboardLayout title='Provider Analytics'>
@@ -85,12 +91,14 @@ export default function ProviderAnalyticsPage() {
           <div>
             <h1 className='text-2xl font-bold text-gray-900'>Analytics Dashboard</h1>
             <p className='text-gray-600'>Track your property performance and bookings</p>
+            <p className='text-xs text-gray-500 mt-1'>
+              All monetary values are displayed in {currencySymbol}.
+            </p>
           </div>
         </div>
 
-        {/* Key Metrics Cards */}
+        {/* Metrics Cards */}
         <div className='grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6'>
-          {/* Total Listings */}
           <Card>
             <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
               <CardTitle className='text-sm font-medium'>Total Listings</CardTitle>
@@ -102,7 +110,6 @@ export default function ProviderAnalyticsPage() {
             </CardContent>
           </Card>
 
-          {/* Total Bookings */}
           <Card>
             <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
               <CardTitle className='text-sm font-medium'>Total Bookings</CardTitle>
@@ -114,7 +121,6 @@ export default function ProviderAnalyticsPage() {
             </CardContent>
           </Card>
 
-          {/* Monthly Bookings */}
           <Card>
             <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
               <CardTitle className='text-sm font-medium'>This Month</CardTitle>
@@ -126,7 +132,6 @@ export default function ProviderAnalyticsPage() {
             </CardContent>
           </Card>
 
-          {/* Average Rating */}
           <Card>
             <CardHeader className='flex flex-row items-center justify-between space-y-0 pb-2'>
               <CardTitle className='text-sm font-medium'>Average Rating</CardTitle>
@@ -141,7 +146,6 @@ export default function ProviderAnalyticsPage() {
 
         {/* Performance Overview */}
         <div className='grid grid-cols-1 lg:grid-cols-2 gap-6'>
-          {/* Booking Status Breakdown */}
           <Card>
             <CardHeader>
               <CardTitle className='flex items-center'>
@@ -175,7 +179,6 @@ export default function ProviderAnalyticsPage() {
             </CardContent>
           </Card>
 
-          {/* Listing Status */}
           <Card>
             <CardHeader>
               <CardTitle className='flex items-center'>
@@ -210,7 +213,7 @@ export default function ProviderAnalyticsPage() {
           </Card>
         </div>
 
-        {/* Recent Listings Performance */}
+        {/* Recent Listings */}
         <Card>
           <CardHeader>
             <CardTitle className='flex items-center'>
@@ -247,7 +250,7 @@ export default function ProviderAnalyticsPage() {
                       </div>
                       <div className='flex items-center space-x-1'>
                         <DollarSign className='w-4 h-4' />
-                        <span>₹{listing.rent?.toLocaleString()}</span>
+                        <span>{formatCurrency(listing.rent || 0)}</span>
                       </div>
                       <Badge variant={listing.isActive ? 'default' : 'secondary'}>
                         {listing.isActive ? 'Active' : 'Inactive'}

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -15,6 +15,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useGetAdminListingsQuery, useAdminListingActionMutation } from '@/lib/api/adminApi';
+import { useCurrency } from '@/hooks/useLocalization'; // ✅ dynamic currency
+import { useGetAdminSettingsQuery } from '@/lib/api/adminApi'; // ✅ keep settings synced
 
 interface AdminListing {
   _id: string;
@@ -43,7 +45,16 @@ export default function AdminListingsPage() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [message, setMessage] = useState('');
 
-  // Build filters object for the query
+  // ✅ Currency formatter
+  const { formatCurrency } = useCurrency();
+
+  // ✅ Auto-refresh admin settings (currency, etc.)
+  useGetAdminSettingsQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+    pollingInterval: 60000,
+  });
+
+  // Build filters object
   const filters = {
     ...(statusFilter !== 'all' && { status: statusFilter }),
     ...(typeFilter !== 'all' && { type: typeFilter }),
@@ -59,6 +70,7 @@ export default function AdminListingsPage() {
 
   const [adminListingAction] = useAdminListingActionMutation();
 
+  // ✅ Fixed TypeScript error here
   const listings: AdminListing[] = (listingsResponse?.data as unknown as AdminListing[]) || [];
 
   const handleListingAction = async (
@@ -69,7 +81,6 @@ export default function AdminListingsPage() {
       const result = await adminListingAction({ listingId, action }).unwrap();
       setMessage(result.message || `Listing ${action}d successfully`);
       setTimeout(() => setMessage(''), 3000);
-      // Force refresh of listings data
       fetchListings();
     } catch (error: any) {
       console.error(`Error ${action}ing listing:`, error);
@@ -107,9 +118,7 @@ export default function AdminListingsPage() {
     }
   };
 
-  if (loading) {
-    return <PageSkeleton />;
-  }
+  if (loading) return <PageSkeleton />;
 
   return (
     <DashboardLayout title='Listings Management'>
@@ -166,13 +175,7 @@ export default function AdminListingsPage() {
             <Filter className='w-4 h-4 mr-2' />
             Refresh
           </Button>
-          <Button
-            onClick={() => {
-              // Trigger search by updating the filters
-              fetchListings();
-            }}
-            className='bg-blue-600 hover:bg-blue-700'
-          >
+          <Button onClick={() => fetchListings()} className='bg-blue-600 hover:bg-blue-700'>
             <Search className='w-4 h-4 mr-2' />
             Search
           </Button>
@@ -192,6 +195,7 @@ export default function AdminListingsPage() {
                     {listing.location}
                   </div>
                 </div>
+
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant='ghost' size='sm'>
@@ -203,6 +207,7 @@ export default function AdminListingsPage() {
                       <Eye className='w-4 h-4 mr-2' />
                       View Details
                     </DropdownMenuItem>
+
                     {listing.status === 'pending' && (
                       <>
                         <DropdownMenuItem
@@ -221,6 +226,7 @@ export default function AdminListingsPage() {
                         </DropdownMenuItem>
                       </>
                     )}
+
                     {listing.status === 'active' && (
                       <DropdownMenuItem
                         onClick={() => handleListingAction(listing._id, 'deactivate')}
@@ -230,6 +236,7 @@ export default function AdminListingsPage() {
                         Deactivate
                       </DropdownMenuItem>
                     )}
+
                     {listing.status === 'inactive' && (
                       <DropdownMenuItem
                         onClick={() => handleListingAction(listing._id, 'activate')}
@@ -243,6 +250,7 @@ export default function AdminListingsPage() {
                 </DropdownMenu>
               </div>
             </CardHeader>
+
             <CardContent>
               <div className='space-y-3'>
                 <div className='flex items-center justify-between'>
@@ -254,7 +262,7 @@ export default function AdminListingsPage() {
 
                 <div className='flex items-center justify-between'>
                   <span className='text-2xl font-bold text-gray-900'>
-                    ₹{listing.price.toLocaleString()}/month
+                    {formatCurrency(listing.price)}/month
                   </span>
                   <div className='flex items-center'>
                     <Star className='w-4 h-4 fill-yellow-400 text-yellow-400' />
@@ -271,7 +279,7 @@ export default function AdminListingsPage() {
                 </div>
 
                 <div className='flex flex-wrap gap-1'>
-                  {listing.amenities.slice(0, 3).map((amenity: string) => (
+                  {listing.amenities.slice(0, 3).map(amenity => (
                     <span
                       key={amenity}
                       className='px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs'

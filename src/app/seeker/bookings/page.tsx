@@ -9,6 +9,7 @@ import { Calendar, MapPin, User, Clock, CreditCard, MessageCircle } from 'lucide
 import { useGetSeekerBookingsQuery, useCancelBookingRequestMutation } from '@/lib/api/seekerApi';
 import { toast } from 'sonner';
 import { PageSkeleton } from '@/components/ui/page-skeleton';
+import { useCurrency } from '@/hooks/useLocalization';
 
 // Interface for the populated booking data returned by API
 interface PopulatedBooking {
@@ -56,6 +57,7 @@ const paymentStatusColors = {
 };
 
 export default function BookingsPage() {
+  const { formatCurrency } = useCurrency();
   const [filter, setFilter] = useState<string>('all');
   const {
     data: bookingsResponse,
@@ -317,7 +319,13 @@ export default function BookingsPage() {
 
                         <div className='flex items-center text-gray-900 font-semibold'>
                           <CreditCard className='h-4 w-4 mr-1' />
-                          <span>₹{booking.totalAmount.toLocaleString()}</span>
+                          <span>
+                            {formatCurrency(
+                              typeof booking.totalAmount === 'number'
+                                ? booking.totalAmount
+                                : Number(booking.totalAmount) || 0
+                            )}
+                          </span>
                         </div>
                       </div>
 
